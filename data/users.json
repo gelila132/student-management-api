@@ -1,0 +1,9 @@
+[
+    {
+        "id": 1,
+        "name": "Administrator",
+        "email": "admin@gmail.com",
+        "password": "$2b$10$ojwS.gGvEjRK9hSZSa85Je35CUqeIpbKQx9sx8Up8nuBbOglucOn.",
+        "role": "admin"
+    }
+]

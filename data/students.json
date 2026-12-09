@@ -1,0 +1,29 @@
+[
+    {
+        "id": 1,
+        "name": "Abebe",
+        "email": "abebe@gmail.com",
+        "age": 21,
+        "course": "Computer Science",
+        "gpa": 3.8,
+        "status": "Active"
+    },
+    {
+        "id": 2,
+        "name": "Hana",
+        "email": "hana@gmail.com",
+        "age": 22,
+        "course": "Information Technology",
+        "gpa": 3.5,
+        "status": "Active"
+    },
+    {
+        "id": 3,
+        "name": "Test Student",
+        "email": "test@gmail.com",
+        "age": 20,
+        "course": "Computer Science",
+        "gpa": 3.7,
+        "status": "Active"
+    }
+]
