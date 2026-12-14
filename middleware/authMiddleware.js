@@ -1,35 +1,26 @@
-
 const jwt = require("jsonwebtoken");
 
-const protect = (req, res, next) => {
-    try {
-        // Get the Authorization header
-        const authHeader = req.headers.authorization;
+const authenticateToken = (req, res, next) => {
+    const authHeader = req.headers["authorization"];
 
-        // Check if token exists
-        if (!authHeader || !authHeader.startsWith("Bearer ")) {
-            return res.status(401).json({
-                message: "Access denied. No token provided."
+    const token = authHeader && authHeader.split(" ")[1];
+
+    if (!token) {
+        return res.status(401).json({
+            message: "Access denied. Token required."
+        });
+    }
+
+    jwt.verify(token, process.env.JWT_SECRET, (err, user) => {
+        if (err) {
+            return res.status(403).json({
+                message: "Invalid or expired token"
             });
         }
 
-        // Extract the token
-        const token = authHeader.split(" ")[1];
-
-        // Verify the token
-        const decoded = jwt.verify(token, process.env.JWT_SECRET);
-
-        // Attach user information to the request
-        req.user = decoded;
-
-        // Continue to the requested route
+        req.user = user;
         next();
-
-    } catch (error) {
-        return res.status(401).json({
-            message: "Invalid or expired token"
-        });
-    }
+    });
 };
 
-module.exports = protect;
+module.exports = authenticateToken;

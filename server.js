@@ -1,18 +1,20 @@
-const createAdmin = require("./data/createAdmin");
+
 require("dotenv").config();
 
 const express = require("express");
 const studentRoutes = require("./routes/studentRoutes");
 const authRoutes = require("./routes/authRoutes");
-
+const createAdmin = require("./data/createAdmin");
 
 const app = express();
 
 app.use(express.json());
 
-app.use("/api/students", studentRoutes);
+// Routes
 app.use("/api/auth", authRoutes);
+app.use("/api/students", studentRoutes);
 
+// Home routes
 app.get("/", (req, res) => {
     res.send("Welcome to Student Management API");
 });
@@ -28,7 +30,7 @@ app.use((req, res) => {
     });
 });
 
-// Handle unexpected server errors
+// Error handling
 app.use((err, req, res, next) => {
     console.error(err.stack);
 
@@ -36,6 +38,7 @@ app.use((err, req, res, next) => {
         message: "Internal server error"
     });
 });
+
 const PORT = process.env.PORT || 5000;
 
 const startServer = async () => {

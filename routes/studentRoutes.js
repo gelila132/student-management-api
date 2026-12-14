@@ -1,293 +1,312 @@
 
 const express = require("express");
-const students = require("../data/students");
-const saveStudents = students.saveStudents;
-
-const protect = require("../middleware/authMiddleware");
-const authorizeAdmin = require("../middleware/roleMiddleware");
+const prisma = require("../config/prisma");
+const authenticateToken = require("../middleware/authMiddleware");
+const adminOnly = require("../middleware/adminMiddleware");
 
 const router = express.Router();
 
-// Reusable student validation
-const validateStudent = (data) => {
-    const { name, email, age, course, gpa, status } = data;
+// ======================================
+// 1. GET ALL STUDENTS
+// Any logged-in user can view students
+// ======================================
+router.get("/", authenticateToken, async (req, res) => {
+    try {
+        const students = await prisma.student.findMany();
 
-    if (!name || !email || age === undefined ||
-        !course || gpa === undefined || !status) {
-        return "All student fields are required";
-    }
+        res.status(200).json({
+            message: "Students retrieved successfully",
+            students
+        });
 
-    if (typeof name !== "string" || name.trim().length < 2) {
-        return "Name must contain at least 2 characters";
-    }
-
-    if (!Number.isInteger(Number(age)) || Number(age) <= 0) {
-        return "Age must be a positive whole number";
-    }
-
-    if (typeof gpa !== "number" && typeof gpa !== "string") {
-        return "GPA must be a number";
-    }
-
-    if (String(gpa).trim() === "" ||
-        !Number.isFinite(Number(gpa)) ||
-        Number(gpa) < 0 || Number(gpa) > 4) {
-        return "GPA must be between 0 and 4";
-    }
-
-    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-    if (!emailPattern.test(email.trim())) {
-        return "Invalid email format";
-    }
-
-    if (!["active", "inactive"].includes(status.toLowerCase())) {
-        return "Status must be Active or Inactive";
-    }
-
-    return null;
-};
-
-// GET: Get all students and filter
-router.get("/", protect, (req, res) => {
-    const { name, course, status } = req.query;
-
-    let filteredStudents = students;
-
-    if (name) {
-        filteredStudents = filteredStudents.filter(s =>
-            s.name.toLowerCase().includes(name.toLowerCase())
-        );
-    }
-
-    if (course) {
-        filteredStudents = filteredStudents.filter(s =>
-            s.course.toLowerCase().includes(course.toLowerCase())
-        );
-    }
-
-    if (status) {
-        filteredStudents = filteredStudents.filter(s =>
-            s.status.toLowerCase() === status.toLowerCase()
-        );
-    }
-
-    res.json(filteredStudents);
-});
-
-// GET: Student statistics (Admin only)
-router.get("/stats", protect, authorizeAdmin, (req, res) => {
-    const totalStudents = students.length;
-
-    const averageGPA = totalStudents > 0
-        ? students.reduce((sum, s) => sum + s.gpa, 0) / totalStudents
-        : 0;
-
-    const activeStudents = students.filter(
-        s => s.status.toLowerCase() === "active"
-    ).length;
-
-    res.json({
-        totalStudents,
-        averageGPA: Number(averageGPA.toFixed(2)),
-        activeStudents
-    });
-});
-
-// GET: Student by ID
-router.get("/:id", protect, (req, res) => {
-    const id = Number(req.params.id);
-    const student = students.find(s => s.id === id);
-
-    if (!student) {
-        return res.status(404).json({ message: "Student not found" });
-    }
-
-    res.json(student);
-});
-
-// POST: Create student (Admin only)
-router.post("/", protect, authorizeAdmin, (req, res) => {
-    const error = validateStudent(req.body);
-
-    if (error) {
-        return res.status(400).json({ message: error });
-    }
-
-    const { name, email, age, course, gpa, status } = req.body;
-    const normalizedEmail = email.trim().toLowerCase();
-
-    const existingStudent = students.find(
-        s => s.email.toLowerCase() === normalizedEmail
-    );
-
-    if (existingStudent) {
-        return res.status(409).json({
-            message: "Student email already exists"
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({
+            message: "Failed to retrieve students"
         });
     }
-
-    const newStudent = {
-        id: students.length > 0
-            ? Math.max(...students.map(s => s.id)) + 1
-            : 1,
-        name: name.trim(),
-        email: normalizedEmail,
-        age: Number(age),
-        course: course.trim(),
-        gpa: Number(gpa),
-        status: status.trim()
-    };
-
-    students.push(newStudent);
-    saveStudents();
-
-    res.status(201).json({
-        message: "Student created successfully",
-        student: newStudent
-    });
 });
 
-// PUT: Update complete student (Admin only)
-router.put("/:id", protect, authorizeAdmin, (req, res) => {
-    const id = Number(req.params.id);
-    const student = students.find(s => s.id === id);
 
-    if (!student) {
-        return res.status(404).json({ message: "Student not found" });
-    }
+// ======================================
+// 2. SEARCH AND FILTER STUDENTS
+// Any logged-in user can search
+// ======================================
+router.get("/search", authenticateToken, async (req, res) => {
+    try {
+        const { name, department, age } = req.query;
 
-    const error = validateStudent(req.body);
+        const students = await prisma.student.findMany({
+            where: {
+                ...(name && {
+                    name: {
+                        contains: name,
+                        mode: "insensitive"
+                    }
+                }),
 
-    if (error) {
-        return res.status(400).json({ message: error });
-    }
+                ...(department && {
+                    department: {
+                        contains: department,
+                        mode: "insensitive"
+                    }
+                }),
 
-    const { name, email, age, course, gpa, status } = req.body;
-    const normalizedEmail = email.trim().toLowerCase();
+                ...(age && {
+                    age: Number(age)
+                })
+            }
+        });
 
-    const duplicateEmail = students.find(
-        s => s.email.toLowerCase() === normalizedEmail && s.id !== id
-    );
+        res.status(200).json({
+            message: "Search completed successfully",
+            count: students.length,
+            students
+        });
 
-    if (duplicateEmail) {
-        return res.status(409).json({
-            message: "Email already belongs to another student"
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({
+            message: "Search failed"
         });
     }
-
-    student.name = name.trim();
-    student.email = normalizedEmail;
-    student.age = Number(age);
-    student.course = course.trim();
-    student.gpa = Number(gpa);
-    student.status = status.trim();
-
-    saveStudents();
-
-    res.json({
-        message: "Student updated successfully",
-        student
-    });
 });
 
-// PATCH: Update selected information (Admin only)
-router.patch("/:id", protect, authorizeAdmin, (req, res) => {
-    const id = Number(req.params.id);
-    const student = students.find(s => s.id === id);
 
-    if (!student) {
-        return res.status(404).json({ message: "Student not found" });
-    }
+// ======================================
+// 3. GET STUDENT STATISTICS
+// Only admin can access
+// ======================================
+router.get("/stats", authenticateToken, adminOnly, async (req, res) => {
+    try {
+        const totalStudents = await prisma.student.count();
 
-    const { name, email, age, course, gpa, status } = req.body;
+        const departments = await prisma.student.groupBy({
+            by: ["department"],
+            _count: {
+                id: true
+            }
+        });
 
-    if (Object.keys(req.body).length === 0) {
-        return res.status(400).json({
-            message: "Provide at least one field to update"
+        res.status(200).json({
+            message: "Statistics retrieved successfully",
+            totalStudents,
+            departments
+        });
+
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({
+            message: "Failed to retrieve statistics"
         });
     }
+});
 
-    if (email !== undefined) {
-        if (typeof email !== "string" ||
-            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-            return res.status(400).json({ message: "Invalid email format" });
-        }
 
-        const normalizedEmail = email.trim().toLowerCase();
+// ======================================
+// 4. GET STUDENT BY ID
+// Any logged-in user can view
+// ======================================
+router.get("/:id", authenticateToken, async (req, res) => {
+    try {
+        const id = Number(req.params.id);
 
-        const duplicateEmail = students.find(
-            s => s.email.toLowerCase() === normalizedEmail && s.id !== id
-        );
-
-        if (duplicateEmail) {
-            return res.status(409).json({
-                message: "Email already belongs to another student"
+        if (!Number.isInteger(id) || id <= 0) {
+            return res.status(400).json({
+                message: "Invalid student ID"
             });
         }
 
-        student.email = normalizedEmail;
-    }
+        const student = await prisma.student.findUnique({
+            where: { id }
+        });
 
-    if (name !== undefined) {
-        if (typeof name !== "string" || name.trim().length < 2) {
-            return res.status(400).json({ message: "Invalid name" });
+        if (!student) {
+            return res.status(404).json({
+                message: "Student not found"
+            });
         }
-        student.name = name.trim();
+
+        res.status(200).json({
+            message: "Student retrieved successfully",
+            student
+        });
+
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({
+            message: "Failed to retrieve student"
+        });
     }
-
-    if (age !== undefined) {
-        if (!Number.isInteger(Number(age)) || Number(age) <= 0) {
-            return res.status(400).json({ message: "Invalid age" });
-        }
-        student.age = Number(age);
-    }
-
-    if (course !== undefined) {
-        if (typeof course !== "string" || !course.trim()) {
-            return res.status(400).json({ message: "Invalid course" });
-        }
-        student.course = course.trim();
-    }
-
-    if (gpa !== undefined) {
-        if (String(gpa).trim() === "" ||
-            !Number.isFinite(Number(gpa)) ||
-            Number(gpa) < 0 || Number(gpa) > 4) {
-            return res.status(400).json({ message: "GPA must be between 0 and 4" });
-        }
-        student.gpa = Number(gpa);
-    }
-
-    if (status !== undefined) {
-        if (typeof status !== "string" ||
-            !["active", "inactive"].includes(status.toLowerCase())) {
-            return res.status(400).json({ message: "Invalid status" });
-        }
-        student.status = status.trim();
-    }
-
-    saveStudents();
-
-    res.json({
-        message: "Student updated successfully",
-        student
-    });
 });
 
-// DELETE: Delete student (Admin only)
-router.delete("/:id", protect, authorizeAdmin, (req, res) => {
-    const id = Number(req.params.id);
-    const index = students.findIndex(s => s.id === id);
 
-    if (index === -1) {
-        return res.status(404).json({ message: "Student not found" });
+// ======================================
+// 5. ADD NEW STUDENT
+// Only admin can add students
+// ======================================
+router.post("/", authenticateToken, adminOnly, async (req, res) => {
+    try {
+        const { name, email, age, department } = req.body;
+
+        // Check required fields
+        if (!name || !email || age === undefined || !department) {
+            return res.status(400).json({
+                message: "All fields are required"
+            });
+        }
+
+        // Validate email
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            return res.status(400).json({
+                message: "Invalid email address"
+            });
+        }
+
+        // Validate age
+        if (!Number.isInteger(Number(age)) || Number(age) <= 0) {
+            return res.status(400).json({
+                message: "Age must be a positive whole number"
+            });
+        }
+
+        // Create student in database
+        const student = await prisma.student.create({
+            data: {
+                name,
+                email,
+                age: Number(age),
+                department
+            }
+        });
+
+        res.status(201).json({
+            message: "Student added successfully",
+            student
+        });
+
+    } catch (error) {
+        console.error(error);
+
+        if (error.code === "P2002") {
+            return res.status(409).json({
+                message: "A student with this email already exists"
+            });
+        }
+
+        res.status(500).json({
+            message: "Failed to add student"
+        });
     }
+});
 
-    students.splice(index, 1);
-    saveStudents();
 
-    res.json({ message: "Student deleted successfully" });
+// ======================================
+// 6. UPDATE STUDENT
+// Only admin can update students
+// ======================================
+router.put("/:id", authenticateToken, adminOnly, async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+        const { name, email, age, department } = req.body;
+
+        if (!Number.isInteger(id) || id <= 0) {
+            return res.status(400).json({
+                message: "Invalid student ID"
+            });
+        }
+
+        if (!name && !email && age === undefined && !department) {
+            return res.status(400).json({
+                message: "Provide at least one field to update"
+            });
+        }
+
+        if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            return res.status(400).json({
+                message: "Invalid email address"
+            });
+        }
+
+        if (age !== undefined &&
+            (!Number.isInteger(Number(age)) || Number(age) <= 0)) {
+            return res.status(400).json({
+                message: "Age must be a positive whole number"
+            });
+        }
+
+        const student = await prisma.student.update({
+            where: { id },
+            data: {
+                ...(name !== undefined && { name }),
+                ...(email !== undefined && { email }),
+                ...(age !== undefined && { age: Number(age) }),
+                ...(department !== undefined && { department })
+            }
+        });
+
+        res.status(200).json({
+            message: "Student updated successfully",
+            student
+        });
+
+    } catch (error) {
+        console.error(error);
+
+        if (error.code === "P2025") {
+            return res.status(404).json({
+                message: "Student not found"
+            });
+        }
+
+        if (error.code === "P2002") {
+            return res.status(409).json({
+                message: "A student with this email already exists"
+            });
+        }
+
+        res.status(500).json({
+            message: "Failed to update student"
+        });
+    }
+});
+
+
+// ======================================
+// 7. DELETE STUDENT
+// Only admin can delete students
+// ======================================
+router.delete("/:id", authenticateToken, adminOnly, async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+
+        if (!Number.isInteger(id) || id <= 0) {
+            return res.status(400).json({
+                message: "Invalid student ID"
+            });
+        }
+
+        await prisma.student.delete({
+            where: { id }
+        });
+
+        res.status(200).json({
+            message: "Student deleted successfully"
+        });
+
+    } catch (error) {
+        console.error(error);
+
+        if (error.code === "P2025") {
+            return res.status(404).json({
+                message: "Student not found"
+            });
+        }
+
+        res.status(500).json({
+            message: "Failed to delete student"
+        });
+    }
 });
 
 module.exports = router;
